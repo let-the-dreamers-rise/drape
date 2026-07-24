@@ -1,0 +1,13 @@
+# Local build output and dependencies are recreated by Cloud Build.
+.next/
+node_modules/
+*.tsbuildinfo
+
+# Local-only configuration and design-work artifacts.
+.env*
+.superdesign/
+design-qa.md
+
+# Repository metadata is not required to build this source deployment.
+.git/
+.gitignore

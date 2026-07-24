@@ -1,0 +1,10 @@
+runConfig:
+  minInstances: 0
+  maxInstances: 3
+env:
+  - variable: GEMINI_API_KEY
+    secret: gemini-api-key
+  - variable: VERTEX_PROJECT_ID
+    value: drape-ai-20260724
+  - variable: VERTEX_LOCATION
+    value: us-central1
