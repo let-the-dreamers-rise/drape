@@ -24,7 +24,8 @@ export const tryOnRequestSchema = z.object({
 export const upiSubmissionSchema = z.object({
   tenantId: z.string().min(3).max(80).regex(/^[a-z0-9-]+$/),
   transactionId: z.string().trim().min(6).max(120).regex(/^[A-Za-z0-9._/-]+$/),
-  amountInr: z.number().positive().max(100_000),
+  amountInr: z.number().int().positive().max(100_000),
+  payerName: z.string().trim().min(2).max(80),
 });
 
 export const stylistRequestSchema = z.object({

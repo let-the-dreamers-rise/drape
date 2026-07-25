@@ -1,16 +1,21 @@
 import { GoogleAuth } from "google-auth-library";
 import { NextResponse } from "next/server";
 import { tryOnRequestSchema, friendlyZodError } from "@/domain/validation";
-import { isResponse, requireActor, requireTenant } from "@/lib/server-auth";
+import { isResponse, requireActor, requireTenantAccess } from "@/lib/server-auth";
 import { adminDb, adminStorage } from "@/lib/firebase-admin";
 import { recordAiRun } from "@/lib/server-data";
 import { FieldValue } from "firebase-admin/firestore";
+import { rateLimit } from "@/lib/rate-limit";
+import { decodeVerifiedImage } from "@/lib/image-validation";
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, { key: "try-on", limit: 8, windowMs: 60 * 60 * 1000 }); if (limited) return limited;
   const parsed = tryOnRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: friendlyZodError(parsed.error) }, { status: 400 });
   if (!parsed.data.hasPhotoConsent) return NextResponse.json({ error: "Confirm permission to use this private photo for the try-on." }, { status: 400 });
   const { personImageBase64, personMimeType, productMimeType, tenantId, productId, sessionToken } = parsed.data;
+  try { decodeVerifiedImage(personImageBase64, personMimeType); }
+  catch (error) { return NextResponse.json({ error: error instanceof Error ? error.message : "Invalid image." }, { status: 400 }); }
   let requestedBy = "guest"; let ownerId = "system";
   if (sessionToken) {
     const session = await adminDb().collection("try_on_sessions").doc(sessionToken).get();
@@ -22,7 +27,7 @@ export async function POST(request: Request) {
     const actor = await requireActor(request); if (isResponse(actor)) return actor;
     requestedBy = actor.uid; ownerId = actor.uid;
   }
-  const tenant = await requireTenant(tenantId); if (isResponse(tenant)) return tenant;
+  const tenant = await requireTenantAccess(tenantId); if (isResponse(tenant)) return tenant;
   const productRecord = await adminDb().collection("tenants").doc(tenantId).collection("catalogue").doc(productId).get();
   if (!productRecord.exists || productRecord.data()?.status !== "published" || !productRecord.data()?.imagePath) return NextResponse.json({ error: "This dress is not available for live try-on." }, { status: 404 });
   const project = process.env.VERTEX_PROJECT_ID; const location = process.env.VERTEX_LOCATION || "us-central1";

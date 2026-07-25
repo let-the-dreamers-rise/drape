@@ -1,12 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    function signedIn() { return request.auth != null; }
+    function signedIn() { return request.auth != null && request.auth.token.email_verified == true; }
     function tenantMember(tenantId) { return signedIn() && request.auth.uid in get(/databases/$(database)/documents/tenants/$(tenantId)).data.memberIds; }
-    function platformAdmin() { return signedIn() && request.auth.token.email == 'veddixit195@gmail.com'; }
+    function platformAdmin() { return signedIn() && (request.auth.token.platformAdmin == true || request.auth.token.email == 'veddixit195@gmail.com'); }
     match /tenants/{tenantId} { allow read: if tenantMember(tenantId) || platformAdmin(); allow write: if platformAdmin(); }
-    match /tenants/{tenantId}/{document=**} { allow read, write: if tenantMember(tenantId) || platformAdmin(); }
-    match /upi_submissions/{submissionId} { allow create: if signedIn(); allow read, update: if platformAdmin(); }
-    match /ai_runs/{runId} { allow read: if platformAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid); allow create: if signedIn(); }
+    match /tenants/{tenantId}/{document=**} { allow read: if tenantMember(tenantId) || platformAdmin(); allow write: if platformAdmin(); }
+    match /upi_submissions/{submissionId} { allow read, update: if platformAdmin(); allow create, delete: if false; }
+    match /ai_runs/{runId} { allow read: if platformAdmin() || (signedIn() && resource.data.ownerId == request.auth.uid); allow create, update, delete: if false; }
   }
 }

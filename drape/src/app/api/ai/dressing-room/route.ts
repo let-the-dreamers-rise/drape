@@ -4,13 +4,17 @@ import { NextResponse } from "next/server";
 import { dressingRoomRequestSchema, friendlyZodError } from "@/domain/validation";
 import { adminDb } from "@/lib/firebase-admin";
 import { recordAiRun } from "@/lib/server-data";
+import { isResponse, requireTenantAccess } from "@/lib/server-auth";
+import { rateLimit } from "@/lib/rate-limit";
 
 const responseSchema = { type: "object", properties: { photo_preflight: { type: "object", properties: { ready: { type: "boolean" }, guidance: { type: "string" }, visual_cues: { type: "array", items: { type: "string" }, maxItems: 3 } }, required: ["ready", "guidance", "visual_cues"] }, looks: { type: "array", minItems: 2, maxItems: 2, items: { type: "object", properties: { title: { type: "string" }, direction: { type: "string" }, product_ids: { type: "array", minItems: 1, maxItems: 4, items: { type: "string" } }, note: { type: "string" } }, required: ["title", "direction", "product_ids", "note"] } } }, required: ["photo_preflight", "looks"] };
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, { key: "ai-dressing-room", limit: 10, windowMs: 60 * 60 * 1000 }); if (limited) return limited;
   const parsed = dressingRoomRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: friendlyZodError(parsed.error) }, { status: 400 });
   if (!process.env.GEMINI_API_KEY) return NextResponse.json({ error: "The Drape stylist is not configured." }, { status: 503 });
+  const access = await requireTenantAccess(parsed.data.tenantId); if (isResponse(access)) return access;
   const tenant = await adminDb().collection("tenants").doc(parsed.data.tenantId).get();
   if (!tenant.exists) return NextResponse.json({ error: "This boutique is not ready for the dressing room yet." }, { status: 404 });
   const catalogue = await tenant.ref.collection("catalogue").where("status", "==", "published").limit(30).get();

@@ -4,13 +4,17 @@ import { stylistRequestSchema, friendlyZodError } from "@/domain/validation";
 import { adminDb } from "@/lib/firebase-admin";
 import { recordAiRun } from "@/lib/server-data";
 import { FieldValue } from "firebase-admin/firestore";
+import { isResponse, requireTenantAccess } from "@/lib/server-auth";
+import { rateLimit } from "@/lib/rate-limit";
 
 const responseSchema = { type: "object", properties: { headline: { type: "string" }, edit_note: { type: "string" }, photo_note: { type: "string" }, recommendations: { type: "array", minItems: 1, maxItems: 3, items: { type: "object", properties: { product_id: { type: "string" }, why: { type: "string" }, styling_tip: { type: "string" } }, required: ["product_id", "why", "styling_tip"] } } }, required: ["headline", "edit_note", "photo_note", "recommendations"] };
 
 export async function POST(request: Request) {
+  const limited = rateLimit(request, { key: "ai-stylist", limit: 20, windowMs: 60 * 60 * 1000 }); if (limited) return limited;
   const parsed = stylistRequestSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: friendlyZodError(parsed.error) }, { status: 400 });
   if (!process.env.GEMINI_API_KEY) return NextResponse.json({ error: "The Drape stylist is not configured." }, { status: 503 });
+  const access = await requireTenantAccess(parsed.data.tenantId); if (isResponse(access)) return access;
   const tenant = await adminDb().collection("tenants").doc(parsed.data.tenantId).get();
   if (!tenant.exists) return NextResponse.json({ error: "This boutique is not ready for styling recommendations yet." }, { status: 404 });
   const catalogue = await tenant.ref.collection("catalogue").where("status", "==", "published").limit(30).get();
